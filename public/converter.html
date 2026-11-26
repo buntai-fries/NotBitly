@@ -4,49 +4,44 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>URL Shortner</title>
-  <script src="global-layout.js" defer></script>
+  <title>Shorten a link · NotBitly</title>
+  <meta name="description" content="Paste a link to create a short, secure NotBitly link.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <script src="global-layout.js" defer></script>
+  <script src="auth.js" defer></script>
+  <script src="shortener.js" defer></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 
 <body>
   <main-header></main-header>
 
-  <h2>NotBitly</h2>
+  <main class="page">
+    <h1>Shorten a link</h1>
+    <p class="lead">Paste the address of the website you want to shorten.</p>
 
-  <p>Please provide the link of the website that you want to shortned securely.</p>
+    <section class="auth-gate" data-requires-guest>
+      <h2>Sign in to shorten links</h2>
+      <p>Use your Google account to create a short link.</p>
+      <div id="gateSignIn"></div>
+      <p class="auth-note" id="authNote"></p>
+    </section>
 
-  <form id="urlForm">
-    <label for="link">Website's Link</label>
-    <input type="url" id="link" name="link" placeholder="https://xyz.com" required>
-    <input type="submit" value="Submit">
-  </form>
+    <form id="urlForm" class="shorten-form" autocomplete="off" data-requires-auth hidden>
+      <label for="link" class="sr-only">Website link</label>
+      <input type="url" id="link" name="link" placeholder="https://example.com/a/very/long/link" required>
+      <input type="submit" value="Shorten">
+    </form>
+    <p class="hint" data-requires-auth hidden>Include http:// or https:// at the start.</p>
 
-  <div id="resultArea" style="margin-top: 20px;"></div>
-
-  <script>
-    document.getElementById("urlForm").addEventListener("submit", function (event) {
-      event.preventDefault();
-      const userUrl = document.getElementById("link").value;
-      fetch("/api/conversion", {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ originalUrl: userUrl })
-      })
-        .then(response => response.json())
-        .then(data => {
-          document.getElementById("resultArea").innerHTML = `
-          <h3>The short and sweet link:</h3>
-          <p>
-            ${data.message} <br>
-            The short-generated link is: <strong><a href="${data.shortLink}" target="_blank" style="color: #2563eb; text-decoration: none;">${data.shortLink}</a></strong>
-          </p>
-          <p>This redirects to: ${data.original}</p>
-          `;
-        })
-        .catch(error => (console.error(`Error fetching the data: `, error)));
-    })
-  </script>
+    <div id="resultArea" aria-live="polite" data-requires-auth hidden></div>
+  </main>
 
   <main-footer></main-footer>
 </body>

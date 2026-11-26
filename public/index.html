@@ -4,32 +4,58 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>URL Shortner</title>
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="global-layout.js" defer></script>
+  <title>NotBitly · Shorten long links</title>
+  <meta name="description" content="Shorten long web addresses into short links that send people to the same page.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <script src="global-layout.js" defer></script>
+  <script src="auth.js" defer></script>
+  <script src="shortener.js" defer></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 
 <body>
-
   <main-header></main-header>
 
-  <h1>Home Page</h1>
-  <p>
-    A URL shortener is a simple tool that turns a long web address into a short, clean link. When you click the short
-    link, it quickly sends you to the original page. Popular tools like Bitly and TinyURL help make links easy to share.
-  </p>
+  <main class="page">
+    <section>
+      <h1>Shorten a long link</h1>
+      <p class="lead">Paste a web address and get a short link that sends people to the same page.</p>
 
-  <h3>Why People Use Short Links</h3>
-  <p>
-    Save space: Great for text messages or social media posts with character limits. <br>
-    Look nice: Cleans up long, messy tracking links. <br>
-    Track clicks: Shows how many people click your link. <br>
-    Easy sharing: Simple to print on paper or put in a QR code.
-  </p>
+      <section class="auth-gate" data-requires-guest>
+        <h2>Sign in to shorten links</h2>
+        <p>Use your Google account to create a short link.</p>
+        <div id="gateSignIn"></div>
+        <p class="auth-note" id="authNote"></p>
+      </section>
+
+      <form id="urlForm" class="shorten-form" autocomplete="off" data-requires-auth hidden>
+        <label for="link" class="sr-only">Website link</label>
+        <input type="url" id="link" name="link" placeholder="https://example.com/a/very/long/link" required>
+        <input type="submit" value="Shorten">
+      </form>
+      <p class="hint" data-requires-auth hidden>Include http:// or https:// at the start.</p>
+
+      <div id="resultArea" aria-live="polite" data-requires-auth hidden></div>
+    </section>
+
+    <section class="reasons">
+      <h2>Why use a short link</h2>
+      <ul>
+        <li><strong>Save space.</strong> Fits text messages and social posts with character limits.</li>
+        <li><strong>Look tidy.</strong> Replaces long, messy tracking links with something clean.</li>
+        <li><strong>Track clicks.</strong> Shows how many people open your link.</li>
+        <li><strong>Share easily.</strong> Short enough to print on paper or put in a QR code.</li>
+      </ul>
+    </section>
+  </main>
 
   <main-footer></main-footer>
-
 </body>
 
 </html>

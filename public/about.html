@@ -4,22 +4,37 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>URL Shortner</title>
-  <script src="global-layout.js" defer></script>
+  <title>About · NotBitly</title>
+  <meta name="description" content="What NotBitly is and how it turns a long link into a short one.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <script src="global-layout.js" defer></script>
+  <script src="auth.js" defer></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 
 <body>
   <main-header></main-header>
 
-  <h1>About the website</h1>
-  <img class="profile"
-    src="https://media.wpfrontendadmin.com/wp-content/uploads/2022/06/06064117/url-shortener-app-wordpress.png"
-    alt="cat profile" height="200 px" width="200 px">
-  <p>
-    A web-based URL shortener prototype inspired by Bitly. It takes a long URL from the user, generates a short, secure
-    identifier, and saves the mapping locally to your machine.
-  </p>
+  <main class="page">
+    <h1>About NotBitly</h1>
+    <p class="lead">
+      A web-based URL shortener prototype inspired by Bitly. It takes a long URL from the user, generates a short,
+      secure identifier, and saves the mapping locally to your machine.
+    </p>
+
+    <h2 class="section-title">How it works</h2>
+    <ol class="steps">
+      <li>Paste a long web address into the converter.</li>
+      <li>NotBitly generates a short, secure identifier for it and saves the mapping.</li>
+      <li>Share the short link. Anyone who opens it is sent to the original page.</li>
+    </ol>
+  </main>
 
   <main-footer></main-footer>
 </body>
