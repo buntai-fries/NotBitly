@@ -26,7 +26,7 @@
   function showError(message) {
     showResult(
       [make("h2", "", "We couldn't shorten that link"), make("p", "", message)],
-      true
+      true,
     );
   }
 
@@ -55,7 +55,10 @@
 
     const children = [make("h2", "", "Your short link is ready")];
     if (data.message) children.push(make("p", "", data.message));
-    children.push(row, make("p", "destination", `Redirects to ${data.original}`));
+    children.push(
+      row,
+      make("p", "destination", `Redirects to ${data.original}`),
+    );
 
     showResult(children, false);
   }
@@ -97,7 +100,9 @@
       }
     } catch (error) {
       console.error("Error fetching the data:", error);
-      showError("Couldn't reach the server. Check your connection and try again.");
+      showError(
+        "Couldn't reach the server. Check your connection and try again.",
+      );
     } finally {
       submitButton.disabled = false;
       submitButton.value = idleLabel;

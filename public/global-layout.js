@@ -30,6 +30,7 @@ class mainHeader extends HTMLElement {
       ["/", "Home"],
       ["/converter", "Converter"],
       ["/about", "About"],
+      ["/dashboard", "Dashboard"],
     ];
 
     const items = links

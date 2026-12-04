@@ -5,13 +5,15 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { Redis } from "@upstash/redis";
 import { OAuth2Client } from "google-auth-library";
+import { pool } from "./src/config/db.js";
+import { link } from "fs";
+import { UAParser } from "ua-parser-js";
+import geoip from "geoip-lite";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const port = process.env.PORT || 3000;
-
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
-
 const redis = new Redis({
   url: process.env.UPSTASH_REDIS_REST_URL,
   token: process.env.UPSTASH_REDIS_REST_TOKEN,
@@ -48,9 +50,21 @@ async function requireGoogleUser(req, res, next) {
   }
 }
 
-async function generateID(longUrl) {
+async function generateID(longUrl, ownerId) {
   for (let i = 0; i < 5; i++) {
     const shortID = nanoid(8);
+    try {
+      await pool.query(
+        "INSERT INTO links (short_id, original_url, owner_id) VALUES ($1, $2, $3)",
+        [shortID, longUrl, ownerId],
+      );
+    } catch (e) {
+      if (e.code === "23505") {
+        continue;
+      } else {
+        throw e;
+      }
+    }
     const saved = await redis.set(shortID, longUrl, { nx: true });
     if (saved) {
       return shortID;
@@ -80,6 +94,10 @@ app.get("/converter", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "converter.html"));
 });
 
+app.get("/dashboard", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "dashboard.html"));
+});
+
 app.post("/api/conversion", requireGoogleUser, async (req, res) => {
   const longUrl = req.body?.originalUrl;
 
@@ -91,7 +109,7 @@ app.post("/api/conversion", requireGoogleUser, async (req, res) => {
   }
 
   try {
-    const shortID = await generateID(longUrl);
+    const shortID = await generateID(longUrl, req.user.id);
     const baseUrl =
       process.env.BASE_URL || `${req.protocol}://${req.get("host")}`;
 
@@ -102,22 +120,99 @@ app.post("/api/conversion", requireGoogleUser, async (req, res) => {
     });
   } catch (error) {
     console.error(error);
-    res
+    return res
       .status(500)
       .json({ message: "Something went wrong on our side. Please try again." });
   }
 });
 
+app.get("/api/links", requireGoogleUser, async (req, res) => {
+  try {
+    const result = await pool.query(
+      "SELECT short_id, original_url, created_at FROM links WHERE owner_id = $1 ORDER BY created_at DESC",
+      [req.user.id],
+    );
+    res.json(result.rows);
+  } catch (e) {
+    console.error(e);
+    return res
+      .status(500)
+      .json({ message: "Internal server error. /api/links..." });
+  }
+});
+
+app.get(
+  "/api/links/:shortID/analytics",
+  requireGoogleUser,
+  async (req, res) => {
+    try {
+      const result = await pool.query(
+        "SELECT short_id, original_url, created_at FROM links WHERE short_id = $1 AND owner_id = $2",
+        [req.params.shortID, req.user.id],
+      );
+      if (result.rows.length === 0) {
+        return res.status(403).json({ message: "No Data Available." });
+      }
+      const [overTime, country, platform] = await Promise.all([
+        pool.query(
+          "SELECT TO_CHAR(clicked_at, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count FROM clicks WHERE short_id = $1 GROUP BY date ORDER BY date ASC",
+          [req.params.shortID],
+        ),
+        pool.query(
+          "SELECT country, COUNT(*)::int AS count FROM clicks WHERE short_id = $1 GROUP BY country ORDER BY COUNT DESC",
+          [req.params.shortID],
+        ),
+        pool.query(
+          "SELECT platform, COUNT(*)::int AS count FROM clicks WHERE short_id = $1 GROUP BY platform ORDER BY COUNT DESC",
+          [req.params.shortID],
+        ),
+      ]);
+      res.json({
+        link: result.rows[0],
+        overTimes: overTime.rows,
+        countries: country.rows,
+        platforms: platform.rows,
+      });
+    } catch (e) {
+      console.error(e);
+      return res
+        .status(500)
+        .json({ message: "Internal server error. /api/links/analytics..." });
+    }
+  },
+);
+
 app.get("/:shortID", async (req, res) => {
   try {
-    const originalLink = await redis.get(req.params.shortID);
-    if (originalLink) {
-      res.redirect(originalLink);
-    } else {
-      res.status(404).send("Error, the link was broken!");
+    let originalLink = await redis.get(req.params.shortID);
+    if (!originalLink) {
+      const result = await pool.query(
+        "SELECT original_url FROM links WHERE short_id = $1",
+        [req.params.shortID],
+      );
+      originalLink =
+        result.rows.length > 0 ? result.rows[0].original_url : null;
+      if (!originalLink) {
+        return res.status(404).send("Error, the link was broken!");
+      }
+      // warming the cache
+      await redis.set(req.params.shortID, originalLink);
     }
+    try {
+      // extract the user-details
+      const parser = new UAParser(req.get("user-agent"));
+      let platform = parser.getOS().name || "Unknown OS";
+      let country = geoip.lookup(req.ip)?.country || "NP";
+      await pool.query(
+        "INSERT INTO clicks (short_id, platform, country) VALUES ($1, $2, $3)",
+        [req.params.shortID, platform, country],
+      );
+    } catch (e) {
+      console.error("Internal Server Error.(Inner)", e);
+    }
+    res.redirect(originalLink);
   } catch (error) {
-    res.status(500).send("Internal Server Error.");
+    return res.status(500).send("Internal Server Error.(Outer)");
   }
 });
 

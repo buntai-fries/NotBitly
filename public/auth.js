@@ -1,7 +1,6 @@
 (function () {
   "use strict";
 
-  // Paste your OAuth "Web application" client ID from Google Cloud Console here.
   const GOOGLE_CLIENT_ID =
     "656565987122-shk4qehd5206b9lqobq9k7joc1m4ndra.apps.googleusercontent.com";
 
@@ -59,6 +58,12 @@
     }
 
     render();
+
+    window.dispatchEvent(
+      new CustomEvent("notbitly:auth-change", {
+        detail: { signedIn: Boolean(next) },
+      }),
+    );
   }
 
   function showNote(message) {
