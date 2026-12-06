@@ -72,6 +72,14 @@
       return;
     }
 
+    const turnstileToken = window.turnstile
+      ? window.turnstile.getResponse()
+      : "";
+    if (!turnstileToken) {
+      showError("Please complete the verification challenge and try again.");
+      return;
+    }
+
     submitButton.disabled = true;
     submitButton.value = "Shortening…";
 
@@ -82,7 +90,10 @@
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ originalUrl: input.value.trim() }),
+        body: JSON.stringify({
+          originalUrl: input.value.trim(),
+          "cf-turnstile-response": turnstileToken,
+        }),
       });
 
       if (response.status === 401) {
@@ -106,6 +117,9 @@
     } finally {
       submitButton.disabled = false;
       submitButton.value = idleLabel;
+      if (window.turnstile) {
+        window.turnstile.reset();
+      }
     }
   });
 })();

@@ -46,6 +46,7 @@ app.use(
           "https://accounts.google.com",
           "https://unpkg.com",
           "https://cdn.jsdelivr.net",
+          "https://challenges.cloudflare.com",
         ],
         styleSrc: [
           "'self'",
@@ -54,7 +55,11 @@ app.use(
           "https://fonts.googleapis.com",
         ],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
-        frameSrc: ["'self'", "https://accounts.google.com"],
+        frameSrc: [
+          "'self'",
+          "https://accounts.google.com",
+          "https://challenges.cloudflare.com",
+        ],
         connectSrc: [
           "'self'",
           "https://accounts.google.com",
@@ -68,6 +73,7 @@ app.use(
 );
 app.use(express.static(path.join(__dirname, "public")));
 app.use(express.json());
+const TURNSTILE_SECRET_KEY = process.env.TURNSTILE_SECRET_KEY;
 
 // Verifies the Google ID token sent by auth.js. Rejects the request if the token
 // is missing, forged, expired, or was issued for a different app.
@@ -132,6 +138,43 @@ function isValidHttpUrl(value) {
   }
 }
 
+// Cloudflare Turnstile Setup.
+async function verifyTurnstile(req, res, next) {
+  const token = req.body?.["cf-turnstile-response"];
+  if (!token || typeof token !== "string") {
+    // Bad Request
+    return res.status(400).json({ message: "Turnstile token is missing." });
+  }
+  // trusting a raw cf-connecting-ip header lets anyone spoof it
+  const ip = req.ip; // req.ip is better
+
+  try {
+    const formData = new URLSearchParams();
+    formData.append("secret", TURNSTILE_SECRET_KEY);
+    formData.append("response", token);
+    formData.append("remoteip", ip);
+
+    const result = await fetch(
+      "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+      {
+        method: "POST",
+        body: formData,
+      },
+    );
+    const outcome = await result.json();
+    if (!outcome.success) {
+      console.warn("Turnstile failed:", outcome["error-codes"]);
+      return res.status(403).json({
+        message: "Turnstile verification failed.",
+      });
+    }
+    next();
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: "Internal Server Error." });
+  }
+}
+
 app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
@@ -152,6 +195,7 @@ app.post(
   "/api/conversion",
   requireGoogleUser,
   conversionLimiter,
+  verifyTurnstile,
   async (req, res) => {
     const longUrl = req.body?.originalUrl;
 
