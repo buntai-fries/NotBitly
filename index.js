@@ -9,6 +9,8 @@ import { pool } from "./src/config/db.js";
 import { link } from "fs";
 import { UAParser } from "ua-parser-js";
 import geoip from "geoip-lite";
+import rateLimit from "express-rate-limit";
+import helmet from "helmet";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -18,8 +20,52 @@ const redis = new Redis({
   url: process.env.UPSTASH_REDIS_REST_URL,
   token: process.env.UPSTASH_REDIS_REST_TOKEN,
 });
-
-app.set("trust proxy", 2);
+//rateLimit->factory_function
+//Thus, we don't use new keyword.
+const conversionLimiter = rateLimit({
+  windowMs: 60 * 1000, //"windowMs"->in Millisecond
+  limit: 10,
+  keyGenerator: (req, res) => req.user.id, //callback is needed to by-pass ReferenceError
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: {
+    message: "Too many links created. Please wait a minute and try again.",
+  },
+});
+// app.set->Express configuration and app.use->Registers middle-ware
+app.set("trust proxy", 1);
+// helmet config
+app.use(
+  helmet({
+    crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: [
+          "'self'",
+          "https://accounts.google.com",
+          "https://unpkg.com",
+          "https://cdn.jsdelivr.net",
+        ],
+        styleSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          "https://accounts.google.com",
+          "https://fonts.googleapis.com",
+        ],
+        fontSrc: ["'self'", "https://fonts.gstatic.com"],
+        frameSrc: ["'self'", "https://accounts.google.com"],
+        connectSrc: [
+          "'self'",
+          "https://accounts.google.com",
+          "https://cdn.jsdelivr.net",
+          "https://unpkg.com",
+        ],
+        imgSrc: ["'self'", "data:", "https://*.googleusercontent.com"],
+      },
+    },
+  }),
+);
 app.use(express.static(path.join(__dirname, "public")));
 app.use(express.json());
 
@@ -74,11 +120,15 @@ async function generateID(longUrl, ownerId) {
 }
 
 function isValidHttpUrl(value) {
+  // Cap-Limit
+  if (typeof value !== "string" && value.length > 2048) {
+    return false;
+  }
   try {
     const url = new URL(value);
     return url.protocol === "http:" || url.protocol === "https:";
   } catch (error) {
-    return false;
+    return false; // much cleaner, no need to log since it's user fault
   }
 }
 
@@ -98,33 +148,38 @@ app.get("/dashboard", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "dashboard.html"));
 });
 
-app.post("/api/conversion", requireGoogleUser, async (req, res) => {
-  const longUrl = req.body?.originalUrl;
+app.post(
+  "/api/conversion",
+  requireGoogleUser,
+  conversionLimiter,
+  async (req, res) => {
+    const longUrl = req.body?.originalUrl;
 
-  if (typeof longUrl !== "string" || !isValidHttpUrl(longUrl)) {
-    return res.status(400).json({
-      message:
-        "Please enter a valid link that starts with http:// or https://.",
-    });
-  }
+    if (typeof longUrl !== "string" || !isValidHttpUrl(longUrl)) {
+      return res.status(400).json({
+        message:
+          "Please enter a valid link that starts with http:// or https://.",
+      });
+    }
 
-  try {
-    const shortID = await generateID(longUrl, req.user.id);
-    const baseUrl =
-      process.env.BASE_URL || `${req.protocol}://${req.get("host")}`;
+    try {
+      const shortID = await generateID(longUrl, req.user.id);
+      const baseUrl =
+        process.env.BASE_URL || `${req.protocol}://${req.get("host")}`;
 
-    res.json({
-      message: "Conversion Completed.",
-      shortLink: `${baseUrl}/${shortID}`,
-      original: longUrl,
-    });
-  } catch (error) {
-    console.error(error);
-    return res
-      .status(500)
-      .json({ message: "Something went wrong on our side. Please try again." });
-  }
-});
+      res.json({
+        message: "Conversion Completed.",
+        shortLink: `${baseUrl}/${shortID}`,
+        original: longUrl,
+      });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({
+        message: "Something went wrong on our side. Please try again.",
+      });
+    }
+  },
+);
 
 app.get("/api/links", requireGoogleUser, async (req, res) => {
   try {
@@ -181,6 +236,33 @@ app.get(
     }
   },
 );
+
+// Remove the link and the link related info
+app.delete("/api/links/:shortID", requireGoogleUser, async (req, res) => {
+  try {
+    const result = await pool.query(
+      "DELETE FROM links WHERE short_id = $1 AND owner_id = $2 RETURNING short_id",
+      [req.params.shortID, req.user.id],
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: "The link is not available" });
+    }
+    try {
+      await redis.del(req.params.shortID);
+    } catch (e) {
+      console.error(e);
+    }
+    // Resolves: Hanging request if Redis fails
+    return res
+      .status(200)
+      .json({ message: "The link was deleted successfully" });
+  } catch (error) {
+    console.error(error);
+    return res
+      .status(500)
+      .json({ message: "Something went wrong on our side. Please try again." });
+  }
+});
 
 app.get("/:shortID", async (req, res) => {
   try {

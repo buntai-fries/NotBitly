@@ -6,6 +6,12 @@
   const selectedTitleEl = document.getElementById("selectedLinkTitle");
   const selectedUrlEl = document.getElementById("selectedLinkUrl");
   const chartsContainerEl = document.getElementById("chartsContainer");
+  const linkActionsEl = document.getElementById("linkActions");
+  const copyLinkBtn = document.getElementById("copyLinkBtn");
+  const deleteLinkBtn = document.getElementById("deleteLinkBtn");
+
+  let activeShortID = null;
+  let copyResetTimer = null;
 
   const charts = {
     overTime: null,
@@ -33,21 +39,31 @@
     });
   }
 
-  function resetDashboard() {
+  function clearSelection() {
+    activeShortID = null;
     destroyCharts();
-    linksListEl.replaceChildren();
     selectedTitleEl.textContent = "Select a link";
     selectedUrlEl.textContent = "";
     chartsContainerEl.hidden = true;
+    linkActionsEl.hidden = true;
+  }
+
+  function resetDashboard() {
+    clearSelection();
+    linksListEl.replaceChildren();
     setStatus("");
   }
 
-  async function apiFetch(url) {
+  async function apiFetch(url, options = {}) {
     const token = window.NotBitlyAuth ? window.NotBitlyAuth.getIdToken() : null;
     if (!token) return null;
 
     const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(options.headers || {}),
+      },
     });
 
     if (response.status === 401) {
@@ -101,6 +117,8 @@
   }
 
   async function loadAnalytics(shortID, activeButton) {
+    activeShortID = shortID;
+
     document
       .querySelectorAll(".link-item-btn.is-active")
       .forEach((btn) => btn.classList.remove("is-active"));
@@ -109,12 +127,15 @@
     selectedTitleEl.textContent = `/${shortID}`;
     selectedUrlEl.textContent = "Loading analytics…";
     chartsContainerEl.hidden = true;
+    linkActionsEl.hidden = false;
+    copyLinkBtn.textContent = "Copy";
 
     try {
       const data = await apiFetch(
         `/api/links/${encodeURIComponent(shortID)}/analytics`,
       );
-      if (!data) return;
+      // Guard against stale responses if the user switched links mid-request
+      if (!data || activeShortID !== shortID) return;
 
       const overTime = data.overTime || data.overTimes || [];
       const platforms = data.platforms || [];
@@ -152,14 +173,75 @@
         "Clicks",
       );
     } catch (error) {
+      if (activeShortID !== shortID) return;
       console.error("Failed to load analytics:", error);
       selectedUrlEl.textContent = error.message || "Could not load analytics.";
+    }
+  }
+
+  async function handleCopy() {
+    if (!activeShortID) return;
+    const fullShortUrl = `${window.location.origin}/${activeShortID}`;
+
+    try {
+      await navigator.clipboard.writeText(fullShortUrl);
+      copyLinkBtn.textContent = "Copied!";
+      clearTimeout(copyResetTimer);
+      copyResetTimer = setTimeout(() => {
+        copyLinkBtn.textContent = "Copy";
+      }, 1500);
+    } catch (error) {
+      console.error("Clipboard copy failed:", error);
+      setStatus("Could not copy automatically. Copy the link manually.");
+    }
+  }
+
+  async function handleDelete() {
+    if (!activeShortID) return;
+    const targetID = activeShortID;
+
+    const confirmed = window.confirm(
+      `Delete /${targetID}? This will permanently remove the link and all its click analytics.`,
+    );
+    if (!confirmed) return;
+
+    deleteLinkBtn.disabled = true;
+    deleteLinkBtn.textContent = "Deleting…";
+
+    try {
+      await apiFetch(`/api/links/${encodeURIComponent(targetID)}`, {
+        method: "DELETE",
+      });
+
+      const deletedBtn = linksListEl.querySelector(
+        `[data-short-id="${CSS.escape(targetID)}"]`,
+      );
+      if (deletedBtn && deletedBtn.parentElement) {
+        deletedBtn.parentElement.remove();
+      }
+
+      const nextBtn = linksListEl.querySelector(".link-item-btn");
+      if (nextBtn) {
+        loadAnalytics(nextBtn.dataset.shortId, nextBtn);
+      } else {
+        clearSelection();
+        setStatus(
+          "You haven't created any links yet. Head to Converter to make one.",
+        );
+      }
+    } catch (error) {
+      console.error("Failed to delete link:", error);
+      setStatus(error.message || "Could not delete link. Please try again.");
+    } finally {
+      deleteLinkBtn.disabled = false;
+      deleteLinkBtn.textContent = "Delete";
     }
   }
 
   async function loadLinks() {
     setStatus("Loading your links…");
     linksListEl.replaceChildren();
+    clearSelection();
 
     try {
       const links = await apiFetch("/api/links");
@@ -178,6 +260,7 @@
         const li = document.createElement("li");
         const button = make("button", "link-item-btn");
         button.type = "button";
+        button.dataset.shortId = link.short_id;
 
         button.append(
           make("span", "link-item-short", `/${link.short_id}`),
@@ -199,6 +282,9 @@
       setStatus("Couldn't load your links. Please refresh and try again.");
     }
   }
+
+  copyLinkBtn.addEventListener("click", handleCopy);
+  deleteLinkBtn.addEventListener("click", handleDelete);
 
   window.addEventListener("notbitly:auth-change", (event) => {
     if (event.detail && event.detail.signedIn) {

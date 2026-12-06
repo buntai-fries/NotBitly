@@ -13,9 +13,14 @@
     rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <style>
+    /* Override .page (680px) so the 2-column dashboard matches header/footer width */
+    .page.dashboard-page {
+      max-width: 1040px;
+    }
+
     .dashboard-grid {
       display: grid;
-      grid-template-columns: 300px 1fr;
+      grid-template-columns: 300px minmax(0, 1fr);
       gap: 1.5rem;
       align-items: start;
       margin-top: 1.5rem;
@@ -23,57 +28,140 @@
 
     @media (max-width: 820px) {
       .dashboard-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
 
     .links-panel,
     .analytics-panel {
-      border: 1px solid rgba(128, 128, 128, 0.25);
+      background: var(--surface);
+      border: 1px solid var(--rule);
       border-radius: 10px;
       padding: 1rem;
+      min-width: 0;
     }
 
+    /* Scrollable sidebar so many links don't stretch the whole page */
     .links-list {
       list-style: none;
-      padding: 0;
+      padding: 0 4px 0 0;
       margin: 0.75rem 0 0;
       display: flex;
       flex-direction: column;
       gap: 0.5rem;
+      max-height: 62vh;
+      overflow-y: auto;
     }
 
     .link-item-btn {
       width: 100%;
+      min-width: 0;
       text-align: left;
       padding: 0.75rem;
       border-radius: 8px;
-      border: 1px solid rgba(128, 128, 128, 0.25);
+      border: 1px solid var(--rule);
       background: transparent;
       color: inherit;
       cursor: pointer;
       font-family: inherit;
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+
+    .link-item-btn:hover {
+      border-color: var(--ink-soft);
     }
 
     .link-item-btn.is-active {
-      border-color: currentColor;
+      border-color: var(--accent);
+      background: rgba(10, 127, 110, 0.06);
       font-weight: 600;
     }
 
     .link-item-short {
       display: block;
-      font-family: "IBM Plex Mono", monospace;
+      font-family: var(--mono);
       font-size: 0.95rem;
+      color: var(--ink);
     }
 
     .link-item-url {
       display: block;
       font-size: 0.8rem;
-      opacity: 0.75;
+      color: var(--ink-soft);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
       margin-top: 0.2rem;
+    }
+
+    .analytics-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.5rem;
+    }
+
+    .analytics-header h2 {
+      margin: 0;
+      font-family: var(--mono);
+    }
+
+    .link-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .action-btn {
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: var(--radius);
+      border: 1.5px solid var(--ink);
+      background: transparent;
+      color: var(--ink);
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+    }
+
+    .action-btn:hover:not(:disabled) {
+      background: var(--ink);
+      color: var(--surface);
+    }
+
+    .action-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .action-btn--danger {
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    .action-btn--danger:hover:not(:disabled) {
+      background: var(--danger);
+      color: var(--surface);
+    }
+
+    /* Scrollable box for very long destination URLs (up to 2048 chars) */
+    .selected-url-box {
+      font-size: 0.9rem;
+      color: var(--ink-soft);
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-radius: var(--radius);
+      padding: 0.5rem 0.75rem;
+      margin-bottom: 1rem;
+      white-space: nowrap;
+      overflow-x: auto;
+    }
+
+    .selected-url-box:empty {
+      display: none;
     }
 
     .charts-grid {
@@ -84,9 +172,10 @@
     }
 
     .chart-card {
-      border: 1px solid rgba(128, 128, 128, 0.2);
+      border: 1px solid var(--rule);
       border-radius: 8px;
       padding: 1rem;
+      min-width: 0;
     }
 
     .chart-card h3 {
@@ -100,7 +189,7 @@
 
     .status-note {
       font-size: 0.95rem;
-      opacity: 0.8;
+      color: var(--ink-soft);
     }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
@@ -112,7 +201,7 @@
 
 <body>
   <main-header></main-header>
-  <main class="page">
+  <main class="page dashboard-page">
     <section data-requires-guest>
       <h1>Analytics Dashboard</h1>
       <p>Sign in with Google to view your shortened links and engagement stats.</p>
@@ -131,8 +220,15 @@
         </aside>
 
         <section class="analytics-panel" id="analyticsPanel">
-          <h2 id="selectedLinkTitle">Select a link</h2>
-          <p id="selectedLinkUrl" class="status-note"></p>
+          <div class="analytics-header">
+            <h2 id="selectedLinkTitle">Select a link</h2>
+            <div id="linkActions" class="link-actions" hidden>
+              <button type="button" id="copyLinkBtn" class="action-btn">Copy</button>
+              <button type="button" id="deleteLinkBtn" class="action-btn action-btn--danger">Delete</button>
+            </div>
+          </div>
+
+          <p id="selectedLinkUrl" class="selected-url-box"></p>
 
           <div id="chartsContainer" class="charts-grid" hidden>
             <div class="chart-card chart-card--wide">
